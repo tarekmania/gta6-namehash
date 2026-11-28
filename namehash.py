@@ -31,6 +31,11 @@ SKIP_EXT = {".png", ".jpg", ".jpeg", ".gif", ".dds", ".bin", ".ytd", ".ydr",
 
 
 def iter_text(paths, max_bytes=60_000_000):
+    for _, text in iter_files(paths, max_bytes):
+        yield text
+
+
+def iter_files(paths, max_bytes=60_000_000):
     for root in paths:
         files = [root] if os.path.isfile(root) else glob.glob(root + "/**/*", recursive=True)
         for f in files:
@@ -42,7 +47,7 @@ def iter_text(paths, max_bytes=60_000_000):
                 if os.path.getsize(f) > max_bytes:
                     continue
                 with open(f, errors="ignore") as fh:
-                    yield fh.read()
+                    yield f, fh.read()
             except OSError:
                 continue
 
@@ -67,11 +72,32 @@ def cmd_build(args):
     print(f"{len(names):,} names -> {len(out):,} distinct hashes ({os.path.getsize(args.out)//1024:,} KiB)")
 
 
+def enum_value_names(text):
+    """SixNG's enum_values.txt: `<enum hash> <value> <name>` lines, each name
+    listed only because its case-sensitive joaat is the value's hash in the
+    game data."""
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) == 3 and not line.startswith("#") and HEX8.fullmatch(parts[0]):
+            yield parts[2]
+
+
 def cmd_build_confirmed(args):
     """A confirmed pair is a name AND a hash that equals its joaat, both present
-    in the same file of a GTA 6 RE repo — i.e. the repo assigned that name."""
+    in the same file of a GTA 6 RE repo — i.e. the repo assigned that name —
+    or a name in SixNG's list of enum value names. Pairs already in the output
+    file stay (a repo moving a name to another file does not unconfirm it),
+    unless --fresh."""
     conf = {}
-    for text in iter_text(args.source):
+    if not args.fresh and os.path.exists(args.out):
+        for h, names in load_dict(args.out).items():
+            conf[h] = set(names)
+    before = {h: set(v) for h, v in conf.items()}
+    for path, text in iter_files(args.source):
+        if os.path.basename(path) == "enum_values.txt":
+            for n in enum_value_names(text):
+                conf.setdefault(f"{joaat_exact(n):08x}", set()).add(n)
+            continue
         written = set(extract_hashes(text))
         if not written:
             continue
@@ -82,7 +108,8 @@ def cmd_build_confirmed(args):
     out = {h: sorted(v) for h, v in sorted(conf.items())}
     with open(args.out, "w") as f:
         json.dump(out, f, separators=(",", ":"))
-    print(f"{len(out):,} confirmed hash->name pairs -> {args.out}")
+    new = sum(1 for h in out if h not in before)
+    print(f"{len(out):,} confirmed hash->name pairs -> {args.out} ({new:,} new, {len(before):,} kept)")
 
 
 def load_dict(path):
@@ -142,6 +169,8 @@ def main():
     c = sub.add_parser("build-confirmed", help="GTA 6 RE repos -> confirmed dictionary")
     c.add_argument("source", nargs="+", help="dirs of GTA 6 RE repos (format notes, SixNG, ...)")
     c.add_argument("-o", "--out", default="confirmed.json")
+    c.add_argument("--fresh", action="store_true",
+                   help="start from nothing instead of keeping the pairs already in the output file")
     c.set_defaults(func=cmd_build_confirmed)
 
     r = sub.add_parser("resolve", help="resolve hashes to names")
