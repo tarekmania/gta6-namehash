@@ -26,8 +26,9 @@ Two things make GTA 6 different from a plain GTA V name lookup:
   one file any tool, in any language, can load.
 
 Pointed at the community's own format notes, it resolves **521 of the 907**
-hashes in them automatically (510 confirmed, 11 candidate; notes as of
-2026-11-24) — including several the notes hadn't named yet.
+hashes in them automatically (511 confirmed, 10 candidate; notes as of
+2026-11-24), including several the notes hadn't named yet. The confirmed layer
+holds 7,144 names in all, most of them enum values SixNG has named.
 
 ## Two tiers: confirmed and candidate
 
@@ -48,7 +49,8 @@ resolve a hash as the scene shifts from predicting names to confirming them.
 
 ### In SixNG
 
-SixNG reads the dictionary as a last-resort name source. Download
+SixNG reads the dictionary as a last-resort name source, and named 1,328 of
+its enum values from matches against it. Download
 [`dictionary.json`](https://raw.githubusercontent.com/tarekmania/gta6-namehash/main/dictionary.json)
 (always the current file) and import it once:
 
@@ -99,8 +101,12 @@ as they grow:
 python3 namehash.py build-confirmed <GTA6-Asset-Info> <SixNG> -o confirmed.json
 ```
 
-It records a hash → name only where a repo contains both the hash and a name
-whose `joaat` equals it — i.e. where the project actually assigned it.
+It records a hash → name where a repo contains both the hash and a name whose
+`joaat` equals it, so where the project actually assigned it, and every name in
+SixNG's `enum_values.txt`, which lists a value's name only when its
+case-sensitive `joaat` is the value's hash in the game data. Pairs already in
+`confirmed.json` stay when a repo moves a name to another file; `--fresh`
+starts over.
 
 The original GTA6-Asset-Info repo was deleted on 2026-11-25. The committed
 layer is built from the public mirror
