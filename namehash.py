@@ -17,11 +17,15 @@ Subcommands:
                    write the confirmed dictionary. Re-run as those repos grow.
   resolve          Take hashes (args, files, or stdin) and print each one's
                    name and tier.
+  guess            Try GTA-style names built from known words against the
+                   hashes no list names yet, with a random-hash control run
+                   that shows how many hits chance alone gives.
 
 Stdlib only. Python 3.8+.
 """
-import argparse, json, os, re, sys, glob
-from joaat import joaat_exact
+import argparse, json, os, random, re, sys, glob
+from collections import Counter
+from joaat import joaat_exact, joaat_feed, joaat_finish
 
 IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_:]{2,80}")
 HEX8 = re.compile(r"(?<![0-9a-fx])([0-9a-f]{8})(?![0-9a-f])", re.I)
@@ -117,9 +121,8 @@ def load_dict(path):
         return json.load(f)
 
 
-def cmd_resolve(args):
-    cand = load_dict(args.dict)
-    conf = load_dict(args.confirmed) if os.path.exists(args.confirmed) else {}
+def collect_hashes(args):
+    """Hashes from the command line, -f files, or stdin, in order, without repeats."""
     hashes = []
     for a in args.hashes:
         a = a.strip().lower().replace("0x", "").replace("_", "")
@@ -135,6 +138,13 @@ def cmd_resolve(args):
     for h in hashes:
         if h not in seen:
             seen.add(h); uniq.append(h)
+    return uniq
+
+
+def cmd_resolve(args):
+    cand = load_dict(args.dict)
+    conf = load_dict(args.confirmed) if os.path.exists(args.confirmed) else {}
+    uniq = collect_hashes(args)
     n_conf = n_cand = miss = 0
     for h in uniq:
         key = f"{h:08x}"
@@ -154,6 +164,124 @@ def cmd_resolve(args):
                      f"(of {len(uniq)})\n")
     if n_cand:
         sys.stderr.write("candidates are joaat matches, not confirmed GTA 6 names — verify in context\n")
+
+
+# --- guess -----------------------------------------------------------------
+
+WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
+
+# How the words of a name are joined, as (first piece, next piece) builders.
+STYLES = {
+    "pascal": (str.capitalize, str.capitalize),            # PedModelInfo
+    "camel": (str.lower, str.capitalize),                  # pedModelInfo
+    "snake": (str.lower, lambda w: "_" + w),               # ped_model_info
+    "lower": (str.lower, str.lower),                       # pedmodelinfo
+    "upper": (str.upper, lambda w: "_" + w.upper()),       # PED_MODEL_INFO
+}
+DEFAULT_PREFIXES = ["", "C", "m_", "e"]
+
+
+def vocabulary(name_lists, size):
+    """The `size` most frequent words in the given names, lower-case, split at
+    camelCase and underscores (CPedModelInfo -> c, ped, model, info)."""
+    count = Counter()
+    for names in name_lists:
+        for n in names:
+            for w in WORD.findall(n):
+                if len(w) >= 2:
+                    count[w.lower()] += 1
+    return [w for w, _ in count.most_common(size)]
+
+
+def guess_names(table, words, prefixes, styles, depth):
+    """Join 1..depth distinct words in each style behind each prefix and look up
+    the case-sensitive joaat of each name in `table` (hash -> label). Yields
+    (hash, name, pattern) for every hit and returns the number of names tried.
+    The joaat state is carried from piece to piece, so each name costs only
+    its last word."""
+    tried = 0
+
+    def walk(state, name, used, first_fn, next_fn, pattern, left):
+        nonlocal tried
+        for w in words:
+            if w in used:
+                continue
+            piece = (next_fn if used else first_fn)(w)
+            st = joaat_feed(state, piece)
+            h = joaat_finish(st)
+            tried += 1
+            if h in table:
+                yield h, name + piece, pattern
+            if left > 1:
+                yield from walk(st, name + piece, used | {w}, first_fn, next_fn, pattern, left - 1)
+
+    for pre in prefixes:
+        base = joaat_feed(0, pre)
+        for style in styles:
+            first_fn, next_fn = STYLES[style]
+            pattern = f"{pre or '-'}+{style}"
+            yield from walk(base, pre, frozenset(), first_fn, next_fn, pattern, depth)
+    return tried
+
+
+def run_guess(targets, words, prefixes, styles, depth, control_factor=10, seed=0):
+    """Search the targets and, in the same pass, control_factor x as many random
+    hashes. Returns (target hits, control hit count, names tried)."""
+    rng = random.Random(seed)
+    table = {h: True for h in targets}
+    while len(table) < len(targets) * (1 + control_factor):
+        h = rng.getrandbits(32)
+        table.setdefault(h, False)
+    hits, seen, control = [], set(), set()
+    gen = guess_names(table, words, prefixes, styles, depth)
+    while True:
+        try:
+            h, name, pattern = next(gen)
+        except StopIteration as stop:
+            tried = stop.value
+            break
+        if table[h]:
+            if (h, name) not in seen:
+                seen.add((h, name)); hits.append((h, name, pattern))
+        else:
+            control.add(h)
+    return hits, len(control), tried
+
+
+def cmd_guess(args):
+    hashes = collect_hashes(args)
+    cand = load_dict(args.dict)
+    conf = load_dict(args.confirmed) if os.path.exists(args.confirmed) else {}
+    if args.include_named:
+        targets = hashes
+    else:
+        targets = [h for h in hashes if f"{h:08x}" not in cand and f"{h:08x}" not in conf]
+    if args.control < 1:
+        sys.exit("--control must be at least 1: the random-hash run is what tells a hit from chance")
+    if not targets:
+        sys.exit("no unnamed hashes to guess (pass hashes, -f files or stdin; --include-named to keep named ones)")
+    if args.words:
+        with open(args.words, errors="ignore") as f:
+            words = vocabulary([f.read().split()], args.vocab)
+    else:
+        words = vocabulary([[n for v in conf.values() for n in v],
+                            [n for v in cand.values() for n in v]], args.vocab)
+    styles = args.style or list(STYLES)
+    prefixes = DEFAULT_PREFIXES if args.prefix is None else args.prefix
+    hits, n_control, tried = run_guess(targets, words, prefixes, styles, args.depth,
+                                       args.control, args.seed)
+    for h, name, pattern in hits:
+        print(f"{h:08x}\t{name}\t[guess]\t{pattern}")
+    hit_hashes = len({h for h, _, _ in hits})
+    chance = n_control / args.control
+    expected = tried * len(targets) / 2**32
+    sys.stderr.write(
+        f"\n{tried:,} names tried ({len(words)} words, depth {args.depth}, "
+        f"{len(prefixes)} prefixes, {len(styles)} styles) against {len(targets)} target hashes\n"
+        f"{hit_hashes} hashes hit; the random-hash control hit {n_control} of "
+        f"{len(targets) * args.control:,}, i.e. {chance:.1f} per {len(targets)} "
+        f"(about {expected:.1f} expected by chance)\n"
+        "guesses are candidates only: a hit near the control rate is noise, verify every name in context\n")
 
 
 def main():
@@ -181,6 +309,23 @@ def main():
     r.add_argument("--unresolved", action="store_true", help="print only the hashes with no name")
     r.add_argument("--show-missing", action="store_true", help="also print unresolved as ?")
     r.set_defaults(func=cmd_resolve)
+
+    g = sub.add_parser("guess", help="try GTA-style names against unnamed hashes, with a chance control")
+    g.add_argument("hashes", nargs="*", help="hashes as 8-hex or 0xAAAA_BBBB")
+    g.add_argument("-f", "--file", nargs="+", help="scan file(s) for hashes to guess")
+    g.add_argument("-d", "--dict", default="dictionary.json")
+    g.add_argument("--confirmed", default="confirmed.json")
+    g.add_argument("--include-named", action="store_true",
+                   help="also guess hashes the dictionaries already name (a recall check)")
+    g.add_argument("-w", "--words", help="word list file (default: words of the names in both dictionaries)")
+    g.add_argument("--vocab", type=int, default=300, help="most frequent words to use (default 300)")
+    g.add_argument("--depth", type=int, default=2, help="words per name, at most (default 2)")
+    g.add_argument("--prefix", nargs="*", help="name prefixes (default: none, C, m_, e)")
+    g.add_argument("--style", nargs="+", choices=list(STYLES), help="joining styles (default: all)")
+    g.add_argument("--control", type=int, default=10,
+                   help="random control hashes per target hash (default 10)")
+    g.add_argument("--seed", type=int, default=0, help="seed of the random control hashes")
+    g.set_defaults(func=cmd_guess)
 
     args = p.parse_args()
     args.func(args)
