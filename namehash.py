@@ -256,6 +256,8 @@ def cmd_guess(args):
         targets = hashes
     else:
         targets = [h for h in hashes if f"{h:08x}" not in cand and f"{h:08x}" not in conf]
+    if args.control < 1:
+        sys.exit("--control must be at least 1: the random-hash run is what tells a hit from chance")
     if not targets:
         sys.exit("no unnamed hashes to guess (pass hashes, -f files or stdin; --include-named to keep named ones)")
     if args.words:
