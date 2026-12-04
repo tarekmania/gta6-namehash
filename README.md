@@ -92,6 +92,28 @@ python3 namehash.py resolve -f notes/*.md --unresolved
 It reads hashes written as `0b1811f1`, `` `0b1811f1` ``, or `0xAAAA_BBBB`, and
 also takes them on stdin.
 
+### Guess names nobody has listed yet
+
+Hashes of names that are new in GTA 6 are in no public list. `guess` builds
+GTA-style names from the words of the names already known (`CPedModelInfo` →
+`ped`, `model`, `info`), joins one to `--depth` of them in each style
+(`PedModel`, `pedModel`, `ped_model`, `pedmodel`, `PED_MODEL`) behind each
+prefix (none, `C`, `m_`, `e`), and checks their `joaat` against the hashes
+nothing names yet:
+
+```
+python3 namehash.py resolve -f notes/*.md --unresolved | python3 namehash.py guess
+```
+
+Every search also runs, in the same pass, against ten times as many random
+hashes. The control's hit rate is what chance alone gives at that search size,
+so hits well above it are worth checking and hits near it are noise. Guesses
+are printed as `[guess]` with the pattern that made them; they are never added
+to either dictionary. As a recall check, `--include-named` on 500 confirmed
+hashes finds 32 of them in four seconds with no control hits (300 words,
+depth 2). Widen with `--vocab`, `--depth`, `--prefix`, `--style` or your own
+word list (`-w`); the summary shows how the chance rate grows with it.
+
 ## Keep the confirmed layer current
 
 The confirmed names are scanned straight out of the GTA 6 RE repos. Re-run this
@@ -148,11 +170,11 @@ The current dictionary: ~309k names → ~498k distinct hashes.
 
 | File | |
 |---|---|
-| `namehash.py` | the CLI (`build`, `build-confirmed`, `resolve`) — stdlib only, Python 3.8+ |
-| `joaat.py` | `joaat_exact` and `joaat` |
+| `namehash.py` | the CLI (`build`, `build-confirmed`, `resolve`, `guess`) — stdlib only, Python 3.8+ |
+| `joaat.py` | `joaat_exact`, `joaat` and the incremental `joaat_feed`/`joaat_finish` |
 | `dictionary.json` | the candidate map (GTA V names → hash) |
 | `confirmed.json` | names pinned to hashes by GTA 6 RE projects |
-| `tests/test_joaat.py` | known-answer tests |
+| `tests/` | known-answer tests for joaat and the guesser |
 | `SOURCES.md` | provenance and how to add corpora |
 
 ## License

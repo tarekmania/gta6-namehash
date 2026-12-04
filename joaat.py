@@ -24,3 +24,23 @@ def joaat_exact(s: str) -> int:
 def joaat(s: str) -> int:
     """joaat of the lower-cased `s` (the common RAGE convention)."""
     return joaat_exact(s.lower())
+
+
+# Incremental form, for searching many names that share a prefix: feed the
+# prefix once, then only the tail of each name.
+
+def joaat_feed(state: int, s: str) -> int:
+    """Feed the bytes of `s` (case-sensitive) into a running joaat state."""
+    h = state
+    for c in s.encode("utf-8", "ignore"):
+        h = (h + c) & 0xFFFFFFFF
+        h = (h + (h << 10)) & 0xFFFFFFFF
+        h ^= h >> 6
+    return h
+
+
+def joaat_finish(state: int) -> int:
+    """Final avalanche of a running joaat state; joaat_finish(joaat_feed(0, s)) == joaat_exact(s)."""
+    h = (state + (state << 3)) & 0xFFFFFFFF
+    h ^= h >> 11
+    return (h + (h << 15)) & 0xFFFFFFFF
