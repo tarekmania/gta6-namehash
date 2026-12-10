@@ -51,3 +51,22 @@ to real hashes:
 - [holdmysocks/SixNG](https://github.com/holdmysocks/SixNG) — asset extractor and its name tables
 
 Re-run `build-confirmed` against these (and any new ones) to refresh it.
+
+## Name guesser runs
+
+2026-12-10, against the 121 hashes the format notes leave unnamed (copy of
+2026-11-22 in tarekmania/GTA6-Asset-Info; the Geeknasty mirror could not be
+cloned that day), each with a random-hash control of 10× the targets:
+
+| Run | Names tried | Target hits | Control rate per 121 |
+|---|---|---|---|
+| 300 words, depth 2, all prefixes and styles | 1.8 M | 0 | 0.0 (0.1 expected) |
+| 2,000 words, depth 2 | 80 M | 4 | 1.2 (2.3 expected) |
+| 120 words, depth 3, no upper case | 27 M | 1 | 0.5 (0.8 expected) |
+
+Every hit is at or below the chance rate, so none is added. The one hit that
+fits its context, `e59aa857` = `CVehicleTypeData` (§11 calls the block
+«model info»), stays a lead to check against the data, not a name. The
+unnamed note hashes are mostly per-asset values (morph targets, locale
+groups), which word combinations do not reach; the next step is the ELF mode
+for collision surface ids.
