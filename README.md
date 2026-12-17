@@ -1,6 +1,6 @@
 # gta6-namehash
 
-Resolve GTA 6 (RAGE 9) `joaat` hashes to names, each flagged **confirmed** or **candidate**.
+Resolve GTA 6 (RAGE 9) `joaat` hashes to names, each flagged **confirmed**, **exe** or **candidate**.
 
 GTA 6 stores most of its field, struct, and enum names as 32-bit `joaat`
 hashes. Every tool and format project in the scene re-solves the same problem:
@@ -30,14 +30,21 @@ hashes in them automatically (511 confirmed, 10 candidate; notes as of
 2026-11-24), including several the notes hadn't named yet. The confirmed layer
 holds 7,144 names in all, most of them enum values SixNG has named.
 
-## Two tiers: confirmed and candidate
+## Three tiers: confirmed, exe and candidate
 
-A result comes back as one of two kinds, because they carry very different
+A result comes back as one of three kinds, because they carry very different
 certainty:
 
 - **confirmed** — a GTA 6 reverse-engineering project (the format notes, SixNG)
   has already assigned this name to this hash while working with the real data.
   As close to certain as it gets short of the source.
+- **exe** — a name SixNG matched against a member, struct or enum hash in
+  the game executable's parser table
+  ([`names_exe.txt`](https://github.com/holdmysocks/SixNG/blob/main/crates/sixng-core/src/names_exe.txt)).
+  The hash is a real GTA 6 hash, but the name was found by searching public
+  GTA V names and word combinations, and SixNG expects about 1 % of them to be
+  chance matches. 4,129 names, 3,362 of them not in the confirmed layer and
+  2,308 named by nothing else here. Kept in their own file, `exe.json`.
 - **candidate** — a public GTA V name whose `joaat` equals the hash. Almost
   always the real name, but it is a hash match alone, so verify it in context.
 
@@ -72,9 +79,11 @@ d3593fa6	CMapData	[confirmed]
 8d6b17bd	BankName	[confirmed]
 ```
 
-A GTA V name that isn't pinned to GTA 6 data yet comes back as a candidate
-(`04eb080e` → `CWeaponInfo` `[candidate]`), and a hash with no name at all stays
-unresolved.
+A name SixNG matched in the executable comes back as exe (`43b7248b` →
+`awards` `[exe]`), a GTA V name that isn't pinned to GTA 6 data yet as a
+candidate (`04eb080e` → `CWeaponInfo` `[candidate]`), and a hash with no name
+at all stays unresolved. When a hash is in more than one layer, the first of
+confirmed, exe, candidate wins.
 
 Resolve every hash in a file or a whole source tree — point it at a tool's
 code or a spec and get everything it can name:
@@ -135,6 +144,17 @@ layer is built from the public mirror
 [Geeknasty/GTA6-Asset-Info](https://github.com/Geeknasty/GTA6-Asset-Info)
 (notes as of 2026-11-24) and SixNG.
 
+## Refresh the exe layer
+
+Rebuild `exe.json` from SixNG's list when it grows:
+
+```
+python3 namehash.py build-exe <SixNG>/crates/sixng-core/src/names_exe.txt -o exe.json
+```
+
+Each name is filed under its case-sensitive `joaat`, the form SixNG matched.
+`confirmed.json` is only read, to count the new pairs.
+
 ## Build the candidate dictionary yourself
 
 The committed `dictionary.json` is reproducible. Clone the public sources and
@@ -170,11 +190,12 @@ The current dictionary: ~309k names → ~498k distinct hashes.
 
 | File | |
 |---|---|
-| `namehash.py` | the CLI (`build`, `build-confirmed`, `resolve`, `guess`) — stdlib only, Python 3.8+ |
+| `namehash.py` | the CLI (`build`, `build-confirmed`, `build-exe`, `resolve`, `guess`) — stdlib only, Python 3.8+ |
 | `joaat.py` | `joaat_exact`, `joaat` and the incremental `joaat_feed`/`joaat_finish` |
 | `dictionary.json` | the candidate map (GTA V names → hash) |
 | `confirmed.json` | names pinned to hashes by GTA 6 RE projects |
-| `tests/` | known-answer tests for joaat and the guesser |
+| `exe.json` | SixNG's names matched against the executable's parser table |
+| `tests/` | known-answer tests for joaat, the guesser and the exe layer |
 | `SOURCES.md` | provenance and how to add corpora |
 
 ## License

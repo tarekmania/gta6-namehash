@@ -52,6 +52,22 @@ to real hashes:
 
 Re-run `build-confirmed` against these (and any new ones) to refresh it.
 
+## Exe layer
+
+`exe.json` is built from
+[holdmysocks/SixNG](https://github.com/holdmysocks/SixNG)'s
+`crates/sixng-core/src/names_exe.txt` (commit `078fb7a`, file dated
+2026-11-26 in its header): 4,129 field, struct and enum names whose
+case-sensitive `joaat` SixNG found in the executable's parser table. The names
+themselves come from public GTA V meta names and one- and two-word
+combinations of them, not from game strings; only the hashes they were checked
+against come from the game. SixNG expects about 1 % chance matches, so the
+layer is a tier of its own and never merged into `confirmed.json`.
+
+Against the other layers on 2026-12-17: 767 are already confirmed (no
+disagreement), 1,054 more were candidates (6 differ only in case, e.g.
+`awards` where the GTA V list has `Awards`), and 2,308 were named by nothing.
+
 ## Name guesser runs
 
 2026-12-10, against the 121 hashes the format notes leave unnamed (copy of

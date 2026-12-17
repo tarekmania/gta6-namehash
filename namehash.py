@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """gta6-namehash — resolve GTA 6 (RAGE 9) joaat hashes to names.
 
-Two tiers of answer:
+Three tiers of answer:
 
   * confirmed — a GTA 6 reverse-engineering project (the format notes, SixNG)
     has assigned this name to this hash while working with the real data.
+  * exe — a name SixNG matched against a member, struct or enum hash of the
+    game executable's parser table (names_exe.txt). A hash match found by
+    searching, about 1 % chance matches, so kept apart from confirmed.
   * candidate — a public GTA V name whose joaat equals the hash. Very likely
     the real name, but a hash match alone, so verify it in context.
 
@@ -15,6 +18,7 @@ Subcommands:
                    lower-case joaat). No game files.
   build-confirmed  Scan GTA 6 RE repos for hash<->name pairs they assert, and
                    write the confirmed dictionary. Re-run as those repos grow.
+  build-exe        Read SixNG's names_exe.txt and write the exe layer.
   resolve          Take hashes (args, files, or stdin) and print each one's
                    name and tier.
   guess            Try GTA-style names built from known words against the
@@ -116,6 +120,30 @@ def cmd_build_confirmed(args):
     print(f"{len(out):,} confirmed hash->name pairs -> {args.out} ({new:,} new, {len(before):,} kept)")
 
 
+def exe_names(text):
+    """SixNG's names_exe.txt: one name per line, `#` comment lines."""
+    for line in text.splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            yield line
+
+
+def cmd_build_exe(args):
+    """Each name in names_exe.txt under its case-sensitive joaat, the form
+    SixNG matched against the executable's parser table."""
+    table = {}
+    for path in args.source:
+        with open(path, errors="ignore") as f:
+            for n in exe_names(f.read()):
+                table.setdefault(f"{joaat_exact(n):08x}", set()).add(n)
+    out = {h: sorted(v) for h, v in sorted(table.items())}
+    with open(args.out, "w") as f:
+        json.dump(out, f, separators=(",", ":"))
+    conf = load_dict(args.confirmed) if os.path.exists(args.confirmed) else {}
+    new = sum(1 for h in out if h not in conf)
+    print(f"{len(out):,} exe hash->name pairs -> {args.out} ({new:,} not in {args.confirmed})")
+
+
 def load_dict(path):
     with open(path) as f:
         return json.load(f)
@@ -144,14 +172,19 @@ def collect_hashes(args):
 def cmd_resolve(args):
     cand = load_dict(args.dict)
     conf = load_dict(args.confirmed) if os.path.exists(args.confirmed) else {}
+    exe = load_dict(args.exe) if os.path.exists(args.exe) else {}
     uniq = collect_hashes(args)
-    n_conf = n_cand = miss = 0
+    n_conf = n_exe = n_cand = miss = 0
     for h in uniq:
         key = f"{h:08x}"
         if key in conf:
             n_conf += 1
             if not args.unresolved:
                 print(f"{h:08x}\t{', '.join(conf[key])}\t[confirmed]")
+        elif key in exe:
+            n_exe += 1
+            if not args.unresolved:
+                print(f"{h:08x}\t{', '.join(exe[key])}\t[exe]")
         elif key in cand:
             n_cand += 1
             if not args.unresolved:
@@ -160,10 +193,10 @@ def cmd_resolve(args):
             miss += 1
             if args.unresolved or args.show_missing:
                 print(f"{h:08x}\t?")
-    sys.stderr.write(f"\n{n_conf} confirmed, {n_cand} candidate, {miss} unresolved "
+    sys.stderr.write(f"\n{n_conf} confirmed, {n_exe} exe, {n_cand} candidate, {miss} unresolved "
                      f"(of {len(uniq)})\n")
-    if n_cand:
-        sys.stderr.write("candidates are joaat matches, not confirmed GTA 6 names — verify in context\n")
+    if n_exe or n_cand:
+        sys.stderr.write("exe and candidate names are joaat matches, not confirmed GTA 6 names — verify in context\n")
 
 
 # --- guess -----------------------------------------------------------------
@@ -252,10 +285,12 @@ def cmd_guess(args):
     hashes = collect_hashes(args)
     cand = load_dict(args.dict)
     conf = load_dict(args.confirmed) if os.path.exists(args.confirmed) else {}
+    exe = load_dict(args.exe) if os.path.exists(args.exe) else {}
     if args.include_named:
         targets = hashes
     else:
-        targets = [h for h in hashes if f"{h:08x}" not in cand and f"{h:08x}" not in conf]
+        targets = [h for h in hashes
+                   if f"{h:08x}" not in cand and f"{h:08x}" not in conf and f"{h:08x}" not in exe]
     if args.control < 1:
         sys.exit("--control must be at least 1: the random-hash run is what tells a hit from chance")
     if not targets:
@@ -301,10 +336,18 @@ def main():
                    help="start from nothing instead of keeping the pairs already in the output file")
     c.set_defaults(func=cmd_build_confirmed)
 
+    e = sub.add_parser("build-exe", help="SixNG's names_exe.txt -> exe layer")
+    e.add_argument("source", nargs="+", help="names_exe.txt from SixNG (crates/sixng-core/src)")
+    e.add_argument("-o", "--out", default="exe.json")
+    e.add_argument("--confirmed", default="confirmed.json",
+                   help="only to count how many pairs are new (never written)")
+    e.set_defaults(func=cmd_build_exe)
+
     r = sub.add_parser("resolve", help="resolve hashes to names")
     r.add_argument("hashes", nargs="*", help="hashes as 8-hex or 0xAAAA_BBBB")
     r.add_argument("-d", "--dict", default="dictionary.json")
     r.add_argument("--confirmed", default="confirmed.json", help="confirmed dictionary (if present)")
+    r.add_argument("--exe", default="exe.json", help="exe layer from SixNG's names_exe.txt (if present)")
     r.add_argument("-f", "--file", nargs="+", help="scan file(s) for hashes and resolve")
     r.add_argument("--unresolved", action="store_true", help="print only the hashes with no name")
     r.add_argument("--show-missing", action="store_true", help="also print unresolved as ?")
@@ -315,6 +358,7 @@ def main():
     g.add_argument("-f", "--file", nargs="+", help="scan file(s) for hashes to guess")
     g.add_argument("-d", "--dict", default="dictionary.json")
     g.add_argument("--confirmed", default="confirmed.json")
+    g.add_argument("--exe", default="exe.json")
     g.add_argument("--include-named", action="store_true",
                    help="also guess hashes the dictionaries already name (a recall check)")
     g.add_argument("-w", "--words", help="word list file (default: words of the names in both dictionaries)")
