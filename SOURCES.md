@@ -84,5 +84,15 @@ Every hit is at or below the chance rate, so none is added. The one hit that
 fits its context, `e59aa857` = `CVehicleTypeData` (§11 calls the block
 «model info»), stays a lead to check against the data, not a name. The
 unnamed note hashes are mostly per-asset values (morph targets, locale
-groups), which word combinations do not reach; the next step is the ELF mode
-for collision surface ids.
+groups), which word combinations do not reach.
+
+## Collision surface ids: not guessed
+
+A collision surface id is not a joaat. SixNG found it to be
+`18 + elf(material name) % 32749` (`gamenames.rs`, e.g. `ROAD_TARMAC` =
+`1c31`), so an id carries 15 bits, not 32. Against the 140 ids the notes left
+unnamed, every 1,000 names tried give about 4 chance hits, and the
+296,960 names of this dictionary give about 1,270. A hit says nothing there, whatever the
+control run shows, so the guesser has no mode for these ids. SixNG names them
+from the material lists it reads itself and adds only names that fit a known
+family (`TERRAIN_…`); use its `surface_names.json`.
